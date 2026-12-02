@@ -3518,7 +3518,7 @@ function runPortBacktest(code, cfg, bars, dates, capital, key, rawP, fees) {
   var equity = [], bench = [];
   var bq = qtyFor(capital, code, p1[0]);
   var bCash = capital - bq * krw(code, p1[0]) * (1 + (fees ? COMM : 0));
-  var monthly = yieldPct / 100 / 12;
+  var periodRate = (every === 21) ? (yieldPct / 100 / 12) : (yieldPct / 100 * (every / 252));
   var taxOn = String(rawP.tax || '').indexOf('15.4') >= 0;
   var cur = 0, i, d;
 
@@ -3528,12 +3528,12 @@ function runPortBacktest(code, cfg, bars, dates, capital, key, rawP, fees) {
       if (key === 'drip') {
         var held = port.pos[code];
         if (held && held.qty > 0) {
-          var gross = held.qty * krw(code, p1[i]) * monthly;
+          var gross = held.qty * krw(code, p1[i]) * periodRate;
           var div = gross * (taxOn ? 0.846 : 1);
           if (div > 0) {
             port.cash += div;
             port.log.push({ d: d, side: 'div', code: code, qty: 0, px: p1[i], amount: div, fee: 0, tax: gross - div, pnl: 0, ret: 0, note: '배당(연 ' + yieldPct + '%)' });
-            var tq = qtyFor(div, code2, p2[i]);
+            var tq = qtyFor(port.cash, code2, p2[i]);
             if (tq > 0) portBuy(port, code2, tq, p2[i], d, '배당 재투자');
           }
         }
@@ -3618,23 +3618,43 @@ function renderBacktestResult(R) {
 
   drawBtEquity();
 
-  // 가격 차트 + 마커
+  // 가격 차트 + 마커 (다른 종목 배당 재투자 시 재투자 대상 종목 차트·마커 표시)
   var idxByDate = {};
   R.dates.forEach(function (d, i) { idxByDate[d] = i; });
-  var markers = R.trades.filter(function (t) { return t.side === 'buy' || t.side === 'sell'; }).map(function (t) {
+  var chartBars = R.bars, chartMa = R.ma20, chartCfg = R.cfg, markerCode = null;
+  if (R.key === 'drip' && R.extra2) {
+    var b2raw = barsOf(R.extra2.code);
+    if (b2raw && b2raw.length) {
+      var b2map = {};
+      b2raw.forEach(function (b) { b2map[b.d] = b; });
+      var aligned2 = [], last2 = b2raw[0];
+      R.dates.forEach(function (dt) {
+        if (b2map[dt]) last2 = b2map[dt];
+        aligned2.push(last2);
+      });
+      chartBars = aligned2;
+      chartMa = smaArray(aligned2.map(function (b) { return b.c; }), 20);
+      chartCfg = symCfg(R.extra2.code) || R.cfg;
+      markerCode = R.extra2.code;
+    }
+  }
+  var markers = R.trades.filter(function (t) {
+    if (t.side !== 'buy' && t.side !== 'sell') return false;
+    return markerCode ? t.code === markerCode : true;
+  }).map(function (t) {
     var i = idxByDate[t.d];
     return i === undefined ? null : { i: i, side: t.side };
   }).filter(Boolean);
 
   btPriceChart.setData({
-    bars: R.bars,
+    bars: chartBars,
     labels: R.dates.map(fmtDateShort),
     type: 'candle',
     volume: true,
-    maSeries: { 20: R.ma20 },
+    maSeries: { 20: chartMa },
     markers: markers.slice(-120),
     fmt: function (v) {
-      return R.cfg.market === 'US' ? '$' + (Math.abs(v) >= 1000 ? fmtInt(v) : v.toFixed(1)) : fmtInt(v);
+      return chartCfg.market === 'US' ? '$' + (Math.abs(v) >= 1000 ? fmtInt(v) : v.toFixed(1)) : fmtInt(v);
     }
   });
 
