@@ -3625,13 +3625,14 @@ function renderBacktestResult(R) {
   if (R.key === 'drip' && R.extra2) {
     var b2raw = barsOf(R.extra2.code);
     if (b2raw && b2raw.length) {
-      var b2map = {};
-      b2raw.forEach(function (b) { b2map[b.d] = b; });
-      var aligned2 = [], last2 = b2raw[0];
-      R.dates.forEach(function (dt) {
-        if (b2map[dt]) last2 = b2map[dt];
+      var aligned2 = [], b2idx = 0, last2 = b2raw[0];
+      for (var di = 0; di < R.dates.length; di++) {
+        while (b2idx < b2raw.length && dateOf(R.extra2.code, b2idx) <= R.dates[di]) {
+          last2 = b2raw[b2idx];
+          b2idx++;
+        }
         aligned2.push(last2);
-      });
+      }
       chartBars = aligned2;
       chartMa = smaArray(aligned2.map(function (b) { return b.c; }), 20);
       chartCfg = symCfg(R.extra2.code) || R.cfg;
